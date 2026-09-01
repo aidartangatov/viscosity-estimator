@@ -6,32 +6,6 @@ APBS-based input pipeline (dockerized), single CLI entry point (`quannet`).
 The user-facing usage doc is `README.md`. This file is a code map and gotchas
 list for engineering work.
 
-## Directory layout (relevant pieces)
-
-```
-src/quannet/
-├── __init__.py              # exposes `QuanNet` Python API
-├── config/
-│   ├── __init__.py          # `entrypoint()` — the `quannet` CLI dispatcher
-│   └── default.yaml         # canonical hyperparameter defaults
-├── dataset.py               # `QuanDataset`, `QuanSampler` (groups augmentations)
-├── make_inputs.py           # PDB → PQR → APBS → ESP tensor pipeline (~700 lines)
-├── preprocessor.py          # orchestrates make_inputs vs. precomputed-input mode
-├── predictor.py             # `Predictor` — inference interface
-├── trainer.py               # `Trainer` — Lightning training orchestrator
-├── model.py                 # `QuanNet` high-level Python API wrapper
-├── tasks/                   # `BaseModel` and task-specific heads
-├── models/
-│   ├── __init__.py          # exports `CNN3D` only — `from .cnn3d import CNN3D`
-│   ├── cnn3d/model.py       # **`CNN3DModule`** — the network the package actually uses
-│   └── resnet3d/model.py    # `ResNet3DModule` — defined but unreferenced (see KNOWN DRIFT)
-├── docker/
-│   └── make_inputs.py       # runs APBS+pdb2pqr inside the `quannet:latest` container
-└── utils/                   # misc helpers
-Dockerfile                   # builds `quannet:latest` (APBS 3.4.1 + pdb2pqr)
-setup.py                     # installs `quannet` console script
-```
-
 ## CLI entry point
 
 `setup.py` registers `quannet = quannet.config:entrypoint`. The dispatcher in
@@ -67,11 +41,7 @@ QuanNet("models/quannet.pt").predict(structures="…/structures")
 3. **Model** (`models/cnn3d/model.py`): `CNN3DModule` — the model wired into
    the package as `quannet.QuanNet` via `from quannet.models import CNN3D as
    QuanNet` in `src/quannet/__init__.py`. **No residual connections**, no BN.
-   Architecture (with `grid_dim=96`, the first 1×1×1 block is skipped):
-   `Conv3d(1, 2) + ReLU + MaxPool` → … 5× channel-doubling `Conv3d + ReLU +
-   MaxPool` blocks (2→4→8→16→32→64) → `Conv3d(64, 1024)` + ReLU (no final
-   pool) → `Flatten` → `Dropout(0.05)` → `Linear(1024, 1) + ReLU`. About
-   1.8 M parameters. **The `ResNet3DModule` in `models/resnet3d/` exists but
+   About 1.8 M parameters. **The `ResNet3DModule` in `models/resnet3d/` exists but
    is unreferenced**; switching to it would require editing
    `src/quannet/models/__init__.py`.
 4. **Training** (`trainer.py`): Lightning `Trainer`, stratified train/val
@@ -80,22 +50,8 @@ QuanNet("models/quannet.pt").predict(structures="…/structures")
 
 ## Configuration
 
-`config/default.yaml` is the single source of truth for hyperparameters. Key
-fields:
-
-| Field               | Default | Notes |
-|---------------------|---------|-------|
-| `grid_dim`          | 96      | ESP grid is 96³ voxels |
-| `grid_spacing`      | 0.75    | Å between grid points |
-| `shell_width`       | 2.0     | Å — water-accessible shell thickness |
-| `num_augmentations` | 5       | rotated PDB copies per structure |
-| `lr`                | 0.0001  | Adam learning rate |
-| `weight_decay`      | 1e-5    | L2 regularization |
-| `batch_size`        | 4       |       |
-| `max_epochs`        | 3       | dummy default; override for real runs |
-| `val_size`          | 0.2     | stratified split fraction |
-| `processes`         | 4       | APBS preprocessing workers |
-| `accelerator`       | auto    | Lightning device selection |
+`config/default.yaml` is the single source of truth for hyperparameters (see
+that file for the full field list and defaults).
 
 Override at the CLI: `quannet train batch_size=8 max_epochs=200 lr=5e-5 …`.
 Or pass `config=path/to/custom.yaml` to load a full overlay.

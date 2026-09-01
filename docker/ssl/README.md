@@ -318,6 +318,35 @@ straight from a `pretrain` Task's output model instead of a local
 single-value metrics and uploads `predictions.csv`/`metrics.json` as task
 artifacts.
 
+`scripts/finetune_fusion.py` (Docker subcommand `fusion`) fuses that same
+ESP/ResNet3D branch with frozen ESM2 sequence embeddings instead of treating
+them as competing models - the ESM2 baseline alone has beaten every
+ResNet3D variant tried so far, so the fusion head lets the model weigh both
+signals per prediction:
+
+```bash
+docker run --gpus all -v /path/to/runs:/app/runs quannet-ssl fusion \
+  --clearml-dataset quannet-ssl/labeled_esp \
+  --clearml-esm-dataset quannet-ssl/esm2_embeddings_labeled \
+  --clearml-ssl-checkpoint <pretrain_task_id> \
+  --clearml-project quannet-ssl --clearml-task-name fusion-vicreg
+```
+
+ESM2 embeddings are **not** recomputed on the GPU box - `--esm_embeddings`
+(default `runs/esm2_baseline_lineage/embeddings.pt`) reads the cache already
+built by `quannet.baselines.esm2.run` locally. Upload that one small file
+(~0.5 MB) once as its own ClearML Dataset so `--clearml-esm-dataset` can pull
+it, same convention as the ESP caches:
+
+```bash
+python scripts/upload_clearml_dataset.py --project quannet-ssl \
+  --name esm2_embeddings_labeled --path runs/esm2_baseline_lineage
+```
+
+`--freeze_esp_encoder` linear-probes the structural branch (only the ESM2
+projector + fusion head train); omitting `--ssl_checkpoint`/
+`--clearml-ssl-checkpoint` trains the ESP branch from scratch instead.
+
 ### B5. Comparing against the baselines
 
 | Model | Command | Output |
@@ -325,7 +354,8 @@ artifacts.
 | ESM2 (frozen embeddings + RidgeCV) | `python -m quannet.baselines.esm2.run ...` | `runs/esm2_baseline_lineage/metrics.json` |
 | ResNet-3D, no SSL (from scratch) | `python scripts/run_cv_resnet.py` | `runs/resnet3d_cv_lineage/metrics.json` |
 | ResNet-3D, SSL-pretrained | `python scripts/finetune_ssl_resnet.py --ssl_checkpoint ...` | `runs/resnet3d_ssl_cv_lineage/metrics.json` |
+| Fusion (ESP + ESM2) | `python scripts/finetune_fusion.py --ssl_checkpoint ...` | `runs/fusion_cv_lineage/metrics.json` |
 
-All three report `spearman`/`mae`/`r2` computed the same way (out-of-fold
+All four report `spearman`/`mae`/`r2` computed the same way (out-of-fold
 predictions over the fixed `datasets/full_dataset/cv_folds.csv` lineage
 folds), so the numbers are comparable directly.

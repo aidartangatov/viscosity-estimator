@@ -153,6 +153,13 @@ def main():
         default=[2, 2, 2, 2],
         help='ResNet3DModule residual-block count per stage - MUST match the checkpoint being loaded.',
     )
+    ap.add_argument(
+        '--dropout',
+        type=float,
+        default=0.1,
+        help='ResNet3DModule dropout_p (ResBlocks + pre-head) - independent of the loaded SSL '
+        'checkpoint (dropout has no learned params), bump this to fight fine-tune overfitting.',
+    )
     ap.add_argument('--output_dir', type=Path, default=root / 'runs' / 'resnet3d_ssl_cv_lineage')
     ap.add_argument('--n_aug', type=int, default=3)
     ap.add_argument('--max_epochs', type=int, default=60)
@@ -167,8 +174,6 @@ def main():
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     task = init_task(args.clearml_project, args.clearml_task_name or args.output_dir.name, args.clearml_tags)
-    if task is not None:
-        task.connect(vars(args))
     if args.clearml_dataset:
         args.cache_root = Path(resolve_data_dirs([], args.clearml_dataset)[0])
     args.ssl_checkpoint = resolve_ssl_checkpoint(args.ssl_checkpoint, args.clearml_ssl_checkpoint)
@@ -176,6 +181,12 @@ def main():
     if arch is not None:
         args.n_channels, args.n_blocks = arch['n_channels'], arch['n_blocks']
         print(f"Encoder architecture from ClearML task: n_channels={args.n_channels} n_blocks={args.n_blocks}")
+    # Connect only after cache_root/ssl_checkpoint/n_channels/n_blocks are resolved to their
+    # final values - connecting earlier logged the pre-override argparse defaults (e.g. the
+    # small-encoder n_channels/n_blocks) even when a ClearML checkpoint's architecture was
+    # auto-applied, making the ClearML hyperparameter table misleading.
+    if task is not None:
+        task.connect(vars(args))
 
     device = 'cuda' if (args.accelerator in ('auto', 'gpu') and torch.cuda.is_available()) else 'cpu'
     print(f'Device: {device}')
@@ -222,7 +233,7 @@ def main():
         )
         val_loader = DataLoader(QuanDataset(Xva, yva), batch_size=args.batch_size, num_workers=0)
 
-        backbone = ResNet3DModule(n_channels=args.n_channels, n_blocks=args.n_blocks)
+        backbone = ResNet3DModule(n_channels=args.n_channels, n_blocks=args.n_blocks, dropout_p=args.dropout)
         if args.ssl_checkpoint:
             state_dict = torch.load(args.ssl_checkpoint, map_location='cpu')
             backbone.load_state_dict(state_dict, strict=True)
@@ -270,6 +281,7 @@ def main():
         'max_epochs': args.max_epochs,
         'lr': args.lr,
         'weight_decay': args.weight_decay,
+        'dropout': args.dropout,
         'batch_size': args.batch_size,
         'target_standardized': True,
         'fold_val_loss': fold_val_loss,

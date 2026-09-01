@@ -37,8 +37,8 @@ import argparse
 import lightning as L
 
 
-def build_module_and_dataset(method: str, data_dirs, n_channels, n_blocks, **kwargs):
-    encoder = ResNet3DModule(n_channels=n_channels, n_blocks=n_blocks)
+def build_module_and_dataset(method: str, data_dirs, n_channels, n_blocks, dropout_p=0.1, **kwargs):
+    encoder = ResNet3DModule(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout_p)
     if method == 'vicreg':
         dataset = VICRegPretrainDataset(data_dirs)
         module = VICRegLitModule(encoder, **kwargs)
@@ -78,6 +78,13 @@ def main():
         default=[2, 2, 2, 2],
         help='ResNet3DModule residual-block count per stage, same length as --n-channels',
     )
+    ap.add_argument(
+        '--dropout',
+        type=float,
+        default=0.1,
+        help='ResNet3DModule dropout_p (ResBlocks + pre-head) - bump this for a bigger encoder '
+        '(e.g. --n-channels 16 32 64 128) to fight overfitting on the pretrain val split.',
+    )
     ap.add_argument('--num-workers', type=int, default=4)
     ap.add_argument('--accelerator', default='auto')
     ap.add_argument('--devices', default='auto')
@@ -114,17 +121,21 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     task = init_task(args.clearml_project, args.clearml_task_name or args.output_dir.name, args.clearml_tags)
-    if task is not None:
-        task.connect(vars(args))
     args.data_dirs = resolve_data_dirs(args.data_dirs, args.clearml_dataset)
     if not args.data_dirs:
         ap.error('no data: pass --data-dirs and/or --clearml-dataset')
+    # Connect only after data_dirs is resolved to its final (local-path) form - connecting
+    # earlier logged the pre-resolution --data-dirs/--clearml-dataset args instead of what
+    # was actually read from disk.
+    if task is not None:
+        task.connect(vars(args))
 
     encoder, module, dataset = build_module_and_dataset(
         args.method,
         args.data_dirs,
         n_channels=args.n_channels,
         n_blocks=args.n_blocks,
+        dropout_p=args.dropout,
         lr=args.lr,
         weight_decay=args.weight_decay,
     )

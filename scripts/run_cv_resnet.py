@@ -94,6 +94,12 @@ def main():
     ap.add_argument('--batch_size', type=int, default=4)
     ap.add_argument('--lr', type=float, default=1e-4)
     ap.add_argument('--weight_decay', type=float, default=1e-5)
+    ap.add_argument(
+        '--dropout',
+        type=float,
+        default=0.1,
+        help='ResNet3DModule dropout_p (ResBlocks + pre-head)',
+    )
     ap.add_argument('--accelerator', type=str, default='auto')
     ap.add_argument('--seed', type=int, default=42)
     args = ap.parse_args()
@@ -140,7 +146,7 @@ def main():
         )
         val_loader = DataLoader(QuanDataset(Xva, yva), batch_size=args.batch_size, num_workers=0)
 
-        model = ResNet3DModule()
+        model = ResNet3DModule(dropout_p=args.dropout)
         cfg = get_config(overrides={'lr': args.lr, 'weight_decay': args.weight_decay, 'model_arch': 'resnet3d'})
         lit = LitModel(model=model, args=cfg)
         trainer = L.Trainer(
@@ -176,6 +182,7 @@ def main():
         'max_epochs': args.max_epochs,
         'lr': args.lr,
         'weight_decay': args.weight_decay,
+        'dropout': args.dropout,
         'batch_size': args.batch_size,
         'target_standardized': True,
         'fold_val_loss': fold_val_loss,

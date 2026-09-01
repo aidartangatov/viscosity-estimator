@@ -48,6 +48,7 @@ class ResNet3DModule(BaseModel):
         n_blocks: Sequence[int] = (2, 2, 2, 2),
         n_channels: Sequence[int] = (4, 8, 16, 32),
         first_kernel_size: int = 3,
+        dropout_p: float = 0.1,
     ):
         super().__init__()
         assert len(n_blocks) == len(n_channels)
@@ -58,12 +59,12 @@ class ResNet3DModule(BaseModel):
         prev_channels = n_channels[0]
         for i, channels in enumerate(n_channels):
             stride = 2 if len(blocks) == 0 else 1
-            blocks.append(ResBlock(prev_channels, channels, stride=stride))
+            blocks.append(ResBlock(prev_channels, channels, stride=stride, dropout_p=dropout_p))
             prev_channels = channels
             for _ in range(n_blocks[i] - 1):
-                blocks.append(ResBlock(channels, channels, stride=1))
+                blocks.append(ResBlock(channels, channels, stride=1, dropout_p=dropout_p))
         self.blocks = nn.Sequential(*blocks)
-        self.dropout = nn.Dropout(0.1)
+        self.dropout = nn.Dropout(dropout_p)
         # No ReLU on the regression head — see cnn3d/model.py for rationale.
         self.fc = nn.Sequential(nn.Linear(n_channels[-1], 1))
 

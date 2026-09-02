@@ -1,6 +1,5 @@
 from typing import Dict, List, Optional
 from pathlib import Path
-from transformers import AutoModel, AutoTokenizer
 from quannet.utils import LOGGER
 
 import torch
@@ -15,6 +14,13 @@ def embed_sequences(
     device: Optional[str] = None,
     batch_size: int = 1,
 ) -> Dict[str, torch.Tensor]:
+    # Lazy: load_embeddings/save_embeddings (this module's other exports) are
+    # plain torch.load/save and don't need transformers - importing it eagerly
+    # would force every caller of those two (e.g. scripts/finetune_fusion.py,
+    # which never re-embeds when the ESM2 cache already covers every entity)
+    # to install the 650M-model dependency for a code path they never run.
+    from transformers import AutoModel, AutoTokenizer
+
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
     LOGGER.info(f'Loading {model_name} on {device} ...')

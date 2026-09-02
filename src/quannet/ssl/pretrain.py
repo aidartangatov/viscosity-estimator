@@ -30,6 +30,7 @@ from quannet.ssl.clearml_utils import (
 )
 from lightning.pytorch.callbacks import ModelCheckpoint
 from quannet.models.resnet3d.model import ResNet3DModule
+from quannet.models.resnet3d_attn.model import AttnResNet3DModule
 
 import json
 import torch
@@ -37,8 +38,11 @@ import argparse
 import lightning as L
 
 
-def build_module_and_dataset(method: str, data_dirs, n_channels, n_blocks, dropout_p=0.1, **kwargs):
-    encoder = ResNet3DModule(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout_p)
+def build_module_and_dataset(method: str, data_dirs, n_channels, n_blocks, dropout_p=0.1, attention=False, **kwargs):
+    if attention:
+        encoder = AttnResNet3DModule(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout_p)
+    else:
+        encoder = ResNet3DModule(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout_p)
     if method == 'vicreg':
         dataset = VICRegPretrainDataset(data_dirs)
         module = VICRegLitModule(encoder, **kwargs)
@@ -84,6 +88,14 @@ def main():
         default=0.1,
         help='ResNet3DModule dropout_p (ResBlocks + pre-head) - bump this for a bigger encoder '
         '(e.g. --n-channels 16 32 64 128) to fight overfitting on the pretrain val split.',
+    )
+    ap.add_argument(
+        '--attention',
+        action='store_true',
+        help='use AttnResNet3DModule instead of ResNet3DModule: adds one self-attention block at '
+        'the bottleneck (quannet.models.resnet3d_attn) on top of the same conv trunk - kept to a '
+        'single attention block (not attention throughout) to avoid the capacity/overfitting '
+        'problem the bigenc experiment ran into.',
     )
     ap.add_argument('--num-workers', type=int, default=4)
     ap.add_argument('--accelerator', default='auto')
@@ -136,11 +148,15 @@ def main():
         n_channels=args.n_channels,
         n_blocks=args.n_blocks,
         dropout_p=args.dropout,
+        attention=args.attention,
         lr=args.lr,
         weight_decay=args.weight_decay,
     )
     n_params = sum(p.numel() for p in encoder.parameters())
-    print(f'encoder: n_channels={args.n_channels} n_blocks={args.n_blocks} ({n_params:,} params)')
+    print(
+        f'encoder: n_channels={args.n_channels} n_blocks={args.n_blocks} attention={args.attention} '
+        f'({n_params:,} params)'
+    )
     if args.limit_structures:
         dataset = torch.utils.data.Subset(dataset, range(min(args.limit_structures, len(dataset))))
     print(f'{args.method}: {len(dataset)} training samples from {args.data_dirs}')
@@ -203,7 +219,9 @@ def main():
     print(f'Saved pretrained encoder to {encoder_path}')
 
     arch_path = args.output_dir / 'encoder_arch.json'
-    arch_path.write_text(json.dumps({'n_channels': args.n_channels, 'n_blocks': args.n_blocks}))
+    arch_path.write_text(
+        json.dumps({'n_channels': args.n_channels, 'n_blocks': args.n_blocks, 'attention': args.attention})
+    )
 
     upload_output_model(task, encoder_path, name=f'{args.method}_encoder')
     if task is not None:

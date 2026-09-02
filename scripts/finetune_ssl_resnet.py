@@ -42,6 +42,7 @@ from quannet.ssl.clearml_utils import (  # noqa: E402
     resolve_ssl_architecture,
 )
 from quannet.models.resnet3d.model import ResNet3DModule  # noqa: E402
+from quannet.models.resnet3d_attn.model import AttnResNet3DModule  # noqa: E402
 
 
 class FrozenEncoderModel(nn.Module):
@@ -160,6 +161,12 @@ def main():
         help='ResNet3DModule dropout_p (ResBlocks + pre-head) - independent of the loaded SSL '
         'checkpoint (dropout has no learned params), bump this to fight fine-tune overfitting.',
     )
+    ap.add_argument(
+        '--attention',
+        action='store_true',
+        help='use AttnResNet3DModule instead of ResNet3DModule - MUST match the checkpoint being '
+        'loaded. Auto-overridden when --clearml-ssl-checkpoint carries an encoder_arch artifact.',
+    )
     ap.add_argument('--output_dir', type=Path, default=root / 'runs' / 'resnet3d_ssl_cv_lineage')
     ap.add_argument('--n_aug', type=int, default=3)
     ap.add_argument('--max_epochs', type=int, default=60)
@@ -180,7 +187,11 @@ def main():
     arch = resolve_ssl_architecture(args.clearml_ssl_checkpoint)
     if arch is not None:
         args.n_channels, args.n_blocks = arch['n_channels'], arch['n_blocks']
-        print(f"Encoder architecture from ClearML task: n_channels={args.n_channels} n_blocks={args.n_blocks}")
+        args.attention = arch.get('attention', args.attention)
+        print(
+            f"Encoder architecture from ClearML task: n_channels={args.n_channels} "
+            f"n_blocks={args.n_blocks} attention={args.attention}"
+        )
     # Connect only after cache_root/ssl_checkpoint/n_channels/n_blocks are resolved to their
     # final values - connecting earlier logged the pre-override argparse defaults (e.g. the
     # small-encoder n_channels/n_blocks) even when a ClearML checkpoint's architecture was
@@ -233,7 +244,8 @@ def main():
         )
         val_loader = DataLoader(QuanDataset(Xva, yva), batch_size=args.batch_size, num_workers=0)
 
-        backbone = ResNet3DModule(n_channels=args.n_channels, n_blocks=args.n_blocks, dropout_p=args.dropout)
+        encoder_cls = AttnResNet3DModule if args.attention else ResNet3DModule
+        backbone = encoder_cls(n_channels=args.n_channels, n_blocks=args.n_blocks, dropout_p=args.dropout)
         if args.ssl_checkpoint:
             state_dict = torch.load(args.ssl_checkpoint, map_location='cpu')
             backbone.load_state_dict(state_dict, strict=True)
@@ -269,7 +281,7 @@ def main():
         'spearman': float(spearmanr(y_true, y_pred).correlation),
         'mae': float(mean_absolute_error(y_true, y_pred)),
         'r2': float(r2_score(y_true, y_pred)),
-        'model_arch': 'resnet3d',
+        'model_arch': 'resnet3d_attn' if args.attention else 'resnet3d',
         'n_channels': args.n_channels,
         'n_blocks': args.n_blocks,
         'ssl_checkpoint': str(args.ssl_checkpoint) if args.ssl_checkpoint else None,

@@ -10,6 +10,7 @@ regression head learn how much to weight each.
 """
 from typing import Sequence
 from quannet.models.resnet3d.model import ResNet3DModule
+from quannet.models.resnet3d_attn.model import AttnResNet3DModule
 
 import torch
 import torch.nn as nn
@@ -26,9 +27,11 @@ class FusionModel(nn.Module):
         esm_proj_dim: int = 64,
         hidden_dim: int = 64,
         dropout: float = 0.3,
+        attention: bool = False,
     ):
         super().__init__()
-        self.esp_encoder = ResNet3DModule(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout)
+        encoder_cls = AttnResNet3DModule if attention else ResNet3DModule
+        self.esp_encoder = encoder_cls(n_channels=n_channels, n_blocks=n_blocks, dropout_p=dropout)
         self.esm_proj = nn.Sequential(
             nn.Linear(esm_dim, esm_proj_dim),
             nn.ReLU(),

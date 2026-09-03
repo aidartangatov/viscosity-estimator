@@ -228,6 +228,13 @@ def main():
         default=[2, 2, 2, 2],
         help='ESP branch (ResNet3DModule) residual-block count per stage - MUST match --ssl_checkpoint.',
     )
+    ap.add_argument(
+        '--attention',
+        action='store_true',
+        help='use AttnResNet3DModule (one self-attention bottleneck block) for the ESP branch '
+        'instead of ResNet3DModule - MUST match --ssl_checkpoint. Auto-overridden when '
+        '--clearml-ssl-checkpoint carries an encoder_arch artifact.',
+    )
     ap.add_argument('--esm-proj-dim', type=int, default=64, help='ESM2 embedding projection width before fusion')
     ap.add_argument('--hidden-dim', type=int, default=64, help='fusion head hidden width')
     ap.add_argument(
@@ -264,7 +271,11 @@ def main():
     arch = resolve_ssl_architecture(args.clearml_ssl_checkpoint)
     if arch is not None:
         args.n_channels, args.n_blocks = arch['n_channels'], arch['n_blocks']
-        print(f"ESP branch architecture from ClearML task: n_channels={args.n_channels} n_blocks={args.n_blocks}")
+        args.attention = arch.get('attention', args.attention)
+        print(
+            f"ESP branch architecture from ClearML task: n_channels={args.n_channels} "
+            f"n_blocks={args.n_blocks} attention={args.attention}"
+        )
     # Connect only after cache_root/esm_embeddings/ssl_checkpoint/n_channels/n_blocks are resolved
     # to their final values - see the same fix applied to finetune_ssl_resnet.py/pretrain.py.
     if task is not None:
@@ -322,6 +333,7 @@ def main():
             esm_proj_dim=args.esm_proj_dim,
             hidden_dim=args.hidden_dim,
             dropout=args.dropout,
+            attention=args.attention,
         )
         if args.ssl_checkpoint:
             state_dict = torch.load(args.ssl_checkpoint, map_location='cpu')
@@ -358,7 +370,7 @@ def main():
         'spearman': float(spearmanr(y_true, y_pred).correlation),
         'mae': float(mean_absolute_error(y_true, y_pred)),
         'r2': float(r2_score(y_true, y_pred)),
-        'model_arch': 'fusion',
+        'model_arch': 'fusion_attn' if args.attention else 'fusion',
         'n_channels': args.n_channels,
         'n_blocks': args.n_blocks,
         'esm_proj_dim': args.esm_proj_dim,
